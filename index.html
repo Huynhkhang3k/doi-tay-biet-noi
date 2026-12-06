@@ -314,7 +314,7 @@ $('micBtn').addEventListener('click',()=>{
   if('speechSynthesis'in window)speechSynthesis.cancel();recog.start();$('micBtn').textContent='Đang nghe… bấm để dừng'});
 
 // ---------- dạy máy ----------
-const SUGG=['Xin chào','Cảm ơn','Xin lỗi','Tôi','Bạn','Có','Không','Giúp tôi','Đau','Nước','Ăn','Nhà vệ sinh','Bác sĩ','Tạm biệt','Yêu'];
+const SUGG=['Xin chào','Cảm ơn','Xin lỗi','Tôi','Bạn','Tên','Gì','Bạn tên gì?','Tôi tên là','Có','Không','Giúp tôi','Đau','Nước','Ăn','Nhà vệ sinh','Bác sĩ','Tạm biệt','Yêu'];
 function renderWords(){
   $('sugg').innerHTML=SUGG.filter(s=>!data.words.some(w=>w.name===s)).map(s=>`<button data-s="${esc(s)}">+ ${esc(s)}</button>`).join('');
   $('words').innerHTML=data.words.map((w,i)=>`<div class="w${sel===i?' sel':''}" data-i="${i}">
