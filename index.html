@@ -247,9 +247,9 @@ const SL=(()=>{
   function classify(seq,items,skip=-1){const best=new Map(),q=prep(seq);
     items.forEach((it,i)=>{if(i===skip)return;const d=dtw(q,P(it));if(!best.has(it.label)||d<best.get(it.label))best.set(it.label,d)});
     return[...best].map(([label,d])=>({label,d})).sort((a,b)=>a.d-b.d)}
-  // nhìn 3 cửa sổ thời gian (ngắn/vừa/dài) để bắt được cả người làm nhanh lẫn chậm; lấy khoảng cách tốt nhất cho từng từ
-  function classifyWindow(buf,now,dur,items){let best=null;
-    for(const k of[.75,1,1.3]){const win=buf.filter(b=>b.t<=now&&b.t>=now-dur*k);
+  // nhìn 5 cửa sổ thời gian ngắn tới dài (35–105% độ dài mẫu) để bắt kịp người làm liền mạch, nhanh hay chậm; lấy khoảng cách tốt nhất cho từng từ
+  function classifyWindow(buf,now,dur,items,scales=[.35,.5,.65,.8,1.05]){let best=null;
+    for(const k of scales){const win=buf.filter(b=>b.t<=now&&b.t>=now-dur*k);
       if(win.length<6||win.filter(b=>b.f[0]||b.f[1]).length<win.length*.6)continue;
       const r=classify(resample(win),items);if(!best){best=new Map(r.map(x=>[x.label,x.d]));continue}
       for(const x of r)if(x.d<best.get(x.label))best.set(x.label,x.d)}
@@ -263,17 +263,31 @@ const SL=(()=>{
   function autoThr(items){const ds=[];
     items.forEach((it,i)=>{let m=Infinity;items.forEach((o,j)=>{if(j!==i&&o.label===it.label)m=Math.min(m,dtw(P(it),P(o)))});if(m<Infinity)ds.push(m)});
     if(ds.length<3)return .5;ds.sort((a,b)=>a-b);return Math.min(2,Math.max(.12,ds[Math.floor(ds.length*.8)]*1.6))}
-  // bộ chốt từ: chỉ nhận khi ổn định K lần liên tiếp, không lặp lại cho tới khi hạ tay / đổi ký hiệu
-  class Emitter{constructor(K=3,margin=1.12){this.K=K;this.margin=margin;this.reset()}
-    reset(){this.cand=null;this.count=0;this.locked=null;this.absent=null;this.miss=0}
+  // bộ chốt từ: nhận khi ổn định K lần liên tiếp, không lặp lại cho tới khi hạ tay / đổi ký hiệu.
+  // Hiện từ ngay cho nhanh, nhưng nếu ngay sau đó một ký hiệu khác khớp TỐT HƠN mà giữa chừng KHÔNG có quãng chuyển tay
+  // (quãng không khớp ký hiệu nào) thì đó là cùng một cử động: sửa lại từ vừa hiện. Vd. vừa bắt đầu vẫy "Xin chào" trông giống "B" đứng yên.
+  // Có quãng chuyển tay = người dùng đã sang ký hiệu mới: thêm từ mới. Trả về {type:'add'|'replace',label} hoặc null.
+  class Emitter{constructor(K=2,margin=1.12,FIX=1200){this.K=K;this.margin=margin;this.FIX=FIX;this.reset()}
+    reset(){this.cand=null;this.count=0;this.locked=null;this.prev=null;this.lockT=-1e9;this.lockD=0;this.gap=true;this.absent=null;this.miss=0}
     step(top,thr,now,present,isIdle){
-      if(!present){if(this.absent===null)this.absent=now;if(now-this.absent>300)this.locked=null;this.cand=null;this.count=0;return null}
+      if(!present){if(this.absent===null){this.absent=now;this.cand=null;this.count=0}
+        if(now-this.absent>300){this.locked=null;this.lockT=-1e9;this.gap=true;this.cand=null;this.count=0;return null}
+        // vừa hạ tay: vẫn xét đoạn cử động cuối (top tính tới khung cuối còn tay), nhưng chỉ để SỬA từ vừa hiện
+        const b=top&&top[0];if(!b||b.d>thr||isIdle(b.label)||this.gap||this.locked===null||(top[1]&&top[1].d<b.d*this.margin&&top[1].label!==this.locked))return null;
+        if(b.label===this.cand)this.count++;else{this.cand=b.label;this.count=1}
+        if(this.count>=this.K&&b.label!==this.locked&&b.label!==this.prev&&b.d<this.lockD*1.5&&now-this.lockT<this.FIX){this.prev=this.locked;this.locked=b.label;this.lockD=b.d;this.lockT=now;return{type:'replace',label:b.label}}
+        return null}
       this.absent=null;const b=top&&top[0];
-      if(!b||b.d>thr||isIdle(b.label)){if(++this.miss>=3)this.locked=null;this.cand=null;this.count=0;return null}
-      this.miss=0;if(top[1]&&top[1].d<b.d*this.margin)return null;
+      if(!b||b.d>thr||isIdle(b.label)){this.gap=true;if(++this.miss>=3){this.locked=null;this.lockT=-1e9}this.cand=null;this.count=0;return null}
+      // đang phân vân giữa từ mới và chính từ vừa hiện thì vẫn xét tiếp (để có thể sửa); phân vân với từ khác thì chờ
+      this.miss=0;if(top[1]&&top[1].d<b.d*this.margin&&top[1].label!==this.locked)return null;
       if(b.label===this.cand)this.count++;else{this.cand=b.label;this.count=1}
-      if(this.count>=this.K&&b.label!==this.locked){this.locked=b.label;return b.label}
-      return null}}
+      if(this.count<this.K)return null;
+      if(b.label===this.locked){this.lockD=Math.min(this.lockD,b.d);return null}
+      const near=this.locked!==null&&!this.gap&&now-this.lockT<this.FIX;
+      if(near&&b.label===this.prev)return null;// không đổi qua đổi lại
+      const fix=near&&b.d<this.lockD*1.5;
+      this.prev=fix?this.locked:null;this.locked=b.label;this.lockD=b.d;this.lockT=now;this.gap=false;return{type:fix?'replace':'add',label:b.label}}}
   // Ghép các ký hiệu thành câu tiếng Việt bằng quy tắc (chạy không cần mạng). common = các từ thường, được viết thường lại.
   const QW=['gì','ai','đâu','nào','bao nhiêu','mấy','sao','tại sao','khi nào','bao giờ'];
   function compose(words,common=[]){
@@ -343,7 +357,9 @@ $('sendBtn').addEventListener('click',sendSentence);
 $('undoBtn').addEventListener('click',()=>{sentence.pop();renderSent()});
 $('clearBtn').addEventListener('click',()=>{sentence=[];renderSent()});
 let lastEmit=null;
-function onWord(w,seq){if(test.on){testWord(w);return}if(tab!=='talk')return;sentence.push(w);lastEmit={word:w,seq,at:sentence.length-1};renderSent();$('now').textContent=w;if($('sayWord').checked)speak(w)}
+function onWord(w,seq,replace){if(test.on){testWord(w,false,replace);return}if(tab!=='talk')return;
+  if(replace&&lastEmit&&sentence[lastEmit.at]===lastEmit.word)sentence[lastEmit.at]=w;else sentence.push(w);
+  lastEmit={word:w,seq,at:replace&&lastEmit?lastEmit.at:sentence.length-1};renderSent();$('now').textContent=w;if($('sayWord').checked)speak(w)}
 // ---------- sửa khi máy nhận sai: thêm đúng lần làm đó thành mẫu của từ đúng ----------
 function renderFix(){$('fixChips').innerHTML=data.words.filter(w=>!w.idle).map(w=>`<button data-n="${esc(w.name)}">${esc(w.name)}</button>`).join('')+`<button class="fix-idle" data-n="${esc(IDLE)}">Không phải ký hiệu</button>`}
 $('fixBtn').addEventListener('click',()=>{if(!lastEmit){toast('Chưa có từ nào vừa nhận để sửa.');return}renderFix();$('fixBox').hidden=!$('fixBox').hidden});
@@ -463,7 +479,9 @@ $('testBtn').addEventListener('click',()=>{if(test.on){stopTest();showResults();
   Object.assign(test,{on:true,list:list.slice(0,n),i:0,res:[]});$('testBtn').textContent='Dừng';nextTrial()});
 function nextTrial(){if(test.i>=test.list.length){test.on=false;$('testBtn').textContent='Bắt đầu';$('target').textContent='Xong!';$('testInfo').textContent='';showResults();return}
   emitter.reset();test.t0=performance.now();test.pause=0;$('target').textContent=test.list[test.i];$('testInfo').textContent=`Lượt ${test.i+1}/${test.list.length}: hãy làm ký hiệu này`}
-function testWord(w,timeout){if(test.pause)return;const tg=test.list[test.i],ok=w===tg;
+function testWord(w,timeout,replace){
+  if(replace&&test.pause&&test.res.length){const r=test.res.at(-1);r.got=w;r.ok=w===r.tg;$('testInfo').innerHTML=r.ok?`<b class="ok">Đúng ✓</b> (${(r.ms/1000).toFixed(1)} giây). Hạ tay xuống…`:`<b class="bad">Sai ✗</b> máy nhận: ${esc(w)}. Hạ tay xuống…`;showResults();return}
+  if(test.pause)return;const tg=test.list[test.i],ok=w===tg;
   test.res.push({tg,got:timeout?'(không nhận ra)':w,ok,ms:Math.round(performance.now()-test.t0)});
   $('testInfo').innerHTML=ok?`<b class="ok">Đúng ✓</b> (${(test.res.at(-1).ms/1000).toFixed(1)} giây). Hạ tay xuống…`:`<b class="bad">Sai ✗</b> máy nhận: ${esc(test.res.at(-1).got)}. Hạ tay xuống…`;
   test.pause=performance.now();test.i++;showResults()}
@@ -506,16 +524,18 @@ function detect(now){if(!landmarker||!video||video.readyState<2||!video.videoWid
   return{t:now,f:SL.frameFeat(hands,body)}}
 
 // ---------- vòng lặp ----------
-const emitter=new SL.Emitter();const buf=[];let lastRecog=0,top=null;
+const emitter=new SL.Emitter();const buf=[];let lastRecog=0,top=null,recogStep=66;
 function sizeView(){const r=view.getBoundingClientRect(),d=devicePixelRatio||1;view.width=r.width*d;view.height=r.height*d;vg.setTransform(d,0,0,d,0,0)}
 const ro=new ResizeObserver(sizeView);ro.observe(view);
 function recognize(now){
   const last=buf[buf.length-1],present=!!(last&&(last.f[0]||last.f[1]));
-  top=items.length?SL.classifyWindow(buf,now,data.dur,items):null;
+  // vừa hạ tay thì xét đoạn kết thúc ở khung cuối còn thấy tay
+  let tEnd=now;if(!present){for(let i=buf.length-1;i>=0;i--)if(buf[i].f[0]||buf[i].f[1]){tEnd=buf[i].t;break}}
+  top=items.length?SL.classifyWindow(buf,tEnd,data.dur,items):null;
   const th=thr();$('top3').innerHTML=top?top.slice(0,3).map(t=>`<div class="bar"><span>${esc(t.label)}</span><span><i style="width:${Math.max(2,Math.min(100,(1-t.d/(th*1.6))*100))}%;background:${t.d<=th?'var(--sign)':'#c9c4b8'}"></i></span><span>${t.d.toFixed(2)}</span></div>`).join(''):'';
   if(tab==='talk'&&!test.on)$('now').textContent=top&&top[0].d<=th&&top[0].label!==IDLE?top[0].label:present?'…':'(chưa thấy tay)';
   if(rec.st!=='idle')return;
-  const w=emitter.step(top,th,now,present,l=>l===IDLE);if(w)onWord(w,SL.resample(buf.filter(b=>b.t>=now-data.dur)));
+  const e=emitter.step(top,th,now,present,l=>l===IDLE);if(e)onWord(e.label,SL.resample(buf.filter(b=>b.t>=now-data.dur)),e.type==='replace');
   if(tab==='talk'&&!test.on){if(present)lastHandAt=now;else if($('autoSend').checked&&sentence.length&&now-lastHandAt>2000&&$('fixBox').hidden)sendSentence()}}
 function draw(now){const W=view.clientWidth,H=view.clientHeight;vg.clearRect(0,0,W,H);
   if(video){vg.save();vg.translate(W,0);vg.scale(-1,1);vg.drawImage(video,0,0,W,H);
@@ -533,7 +553,7 @@ function draw(now){const W=view.clientWidth,H=view.clientHeight;vg.clearRect(0,0
   if(video&&!hands.length&&rec.st==='idle'){vg.fillStyle='#fffc';vg.font='600 15px "Be Vietnam Pro",sans-serif';vg.fillText('Chưa thấy tay: đưa tay vào khung hình',W/2,H-22)}}
 function loop(){requestAnimationFrame(loop);const now=performance.now();
   try{const fr=detect(now);if(fr){buf.push(fr);while(buf.length&&buf[0].t<now-4000)buf.shift();recTick(now,fr)}else if(rec.st==='count')recTick(now,null);
-    if(now-lastRecog>=100&&video){lastRecog=now;recognize(now)}
+    if(now-lastRecog>=recogStep&&video){lastRecog=now;const t0=performance.now();recognize(now);recogStep=Math.min(200,Math.max(66,(performance.now()-t0)*2.5))}// máy yếu thì giãn nhịp, không làm giật hình
     if(test.on){if(test.pause&&now-test.pause>1300)nextTrial();else if(!test.pause&&now-test.t0>6000)testWord(null,true)}
     draw(now)}catch(e){toast('Lỗi: '+(e&&e.message||e))}}
 setTab('talk');renderWords();renderSent();requestAnimationFrame(loop);
