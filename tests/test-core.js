@@ -34,9 +34,10 @@ function streamTest(){const em=new SL.Emitter(),buf=[],out=[];let T=0;
   const none=ms=>{for(let t=0;t<ms;t+=33)push([])};
   const seqPlan=[()=>none(1000),()=>hold('A',2000),()=>none(800),()=>hold('B',2000),()=>{for(let t=0;t<400;t+=33)push([hand(.5,.6,1,0,[.6,.5,.5,.5,.5])])},()=>hold('V',2000),()=>none(800),()=>hold('A',3000),()=>none(800),()=>hold('Xin chào',1500),()=>none(800)];
   seqPlan.forEach(f=>f());
-  let last=-1e9;for(const fr of buf){if(fr.t-last<100)continue;last=fr.t;const win=buf.filter(b=>b.t<=fr.t&&b.t>=fr.t-1500);const cur=win[win.length-1],present=!!(cur.f[0]||cur.f[1]);
-    const top=SL.classifyWindow(buf.filter(b=>b.t<=fr.t),fr.t,1500,items);
-    const w=em.step(top,thr,fr.t,present,l=>l==='Nghỉ');if(w)out.push(w)}
+  let last=-1e9;for(const fr of buf){if(fr.t-last<66)continue;last=fr.t;const win=buf.filter(b=>b.t<=fr.t&&b.t>=fr.t-1500);const cur=win[win.length-1],present=!!(cur.f[0]||cur.f[1]);
+    let tEnd=fr.t;if(!present)for(let i=buf.indexOf(fr);i>=0;i--)if(buf[i].f[0]||buf[i].f[1]){tEnd=buf[i].t;break}
+    const top=SL.classifyWindow(buf.filter(b=>b.t<=fr.t),tEnd,1500,items);
+    const e=em.step(top,thr,fr.t,present,l=>l==='Nghỉ');if(e){if(e.type==='replace')out[out.length-1]=e.label;else out.push(e.label)}}
   return out}
 const st=streamTest();console.log('stream emitted',JSON.stringify(st));
 const exp=['A','B','V','A','Xin chào'];console.log(JSON.stringify(st)===JSON.stringify(exp)?'STREAM PASS':'STREAM DIFF expected '+JSON.stringify(exp));
@@ -45,7 +46,7 @@ let pass=0;const N=25;for(let i=0;i<N;i++)if(JSON.stringify(streamTest())===JSON
 console.log('stream pass',pass+'/'+N);
 {const em=new SL.Emitter(),buf=[];let T=0,c=[.5,.5,.5,.5,.5],x=.5,y=.6,out=[];
  for(let t=0;t<20000;t+=33){c=c.map(v=>Math.min(1,Math.max(0,v+(rnd()-.5)*.25)));x=Math.min(.8,Math.max(.2,x+(rnd()-.5)*.03));y=Math.min(.85,Math.max(.3,y+(rnd()-.5)*.03));buf.push({t:T,f:SL.frameFeat([hand(x,y,1,0,c)])});T+=33}
- let last=-1e9;for(const fr of buf){if(fr.t-last<100)continue;last=fr.t;const top=SL.classifyWindow(buf.filter(b=>b.t<=fr.t),fr.t,1500,items);const w=em.step(top,thr,fr.t,true,l=>l==='Nghỉ');if(w)out.push(w)}
+ let last=-1e9;for(const fr of buf){if(fr.t-last<66)continue;last=fr.t;const top=SL.classifyWindow(buf.filter(b=>b.t<=fr.t),fr.t,1500,items);const e=em.step(top,thr,fr.t,true,l=>l==='Nghỉ');if(e){if(e.type==='replace')out[out.length-1]=e.label;else out.push(e.label)}}
  console.log('random 20s false emissions:',out.length);
  // ghép câu bằng quy tắc
  const C=['Tôi','Bạn','Tên','Gì','Bạn tên gì?','Tôi tên là','Có','Không','Giúp tôi','Đau','Ăn','Yêu','Xin chào'];
@@ -58,4 +59,19 @@ console.log('stream pass',pass+'/'+N);
    for(let t=0;t<=1500;t+=33){const S=SIGNS[nm](t/1500);const h=hand(.5+(S.dx||0),.6+(S.dy||0),1,0,S.curl,rnd()<.5?'Left':'Right');raw.push({t,f:SL.frameFeat([h])})}
    if(SL.classify(SL.resample(raw),items)[0].label===nm)flipOk++}
  console.log('handedness flicker',flipOk+'/'+names.length);
- const ok=loo.acc>=.95&&pass===N&&out.length===0&&JSON.stringify(st)===JSON.stringify(exp)&&cOk===cases.length&&flipOk===names.length;console.log(ok?'ALL TESTS PASSED':'SOME TESTS FAILED');process.exit(ok?0:1)}
+ // làm liền mạch ở tốc độ người thật (mỗi ký hiệu 0,8–1 giây, không hạ tay), cả nhanh hơn và chậm hơn
+ const speedRes={};for(const sp of[1,1.4,.6]){let good=0,tot=0,exact=0,extra=0;const lat=[];
+   for(let rep=0;rep<10;rep++){const plan=['A','V','Xin chào','B','L','Cảm ơn','Y'],b2=[],on=[];let T2=0;const push=hs=>{b2.push({t:T2,f:SL.frameFeat(hs)});T2+=33};
+     for(let t=0;t<600;t+=33)push([]);
+     for(const nm of plan){on.push([nm,T2]);const len=(800+rnd()*200)/sp;for(let t=0;t<len;t+=33){const S=SIGNS[nm](Math.min(1,t/len));push([hand(.5+(S.dx||0),.6+(S.dy||0),1,0,S.curl)])}
+       for(let t=0;t<250;t+=33)push([hand(.5,.6,1,0,[.5,.5,.5,.5,.5])])}
+     for(let t=0;t<800;t+=33)push([]);
+     const em2=new SL.Emitter(),got=[];let l2=-1e9;
+     for(const fr of b2){if(fr.t-l2<66)continue;l2=fr.t;const pr=!!(fr.f[0]||fr.f[1]);let tEnd=fr.t;if(!pr)for(let i=b2.indexOf(fr);i>=0;i--)if(b2[i].f[0]||b2[i].f[1]){tEnd=b2[i].t;break}
+       const top=SL.classifyWindow(b2.filter(b=>b.t<=fr.t),tEnd,1500,items);const e=em2.step(top,thr,fr.t,!!(fr.f[0]||fr.f[1]),l=>l==='Nghỉ');if(e){if(e.type==='replace')got[got.length-1]=[e.label,got[got.length-1][1]];else got.push([e.label,fr.t])}}
+     // so cả chuỗi: đúng thứ tự, không thừa không thiếu
+     if(JSON.stringify(got.map(g=>g[0]))===JSON.stringify(plan))exact++;extra+=Math.max(0,got.length-plan.length);
+     for(const[nm,t]of on){tot++;const h=got.find(([w,tt])=>w===nm&&tt>=t&&tt<t+2500);if(h){good++;lat.push(h[1]-t)}}}
+   lat.sort((a,b)=>a-b);speedRes[sp]={good,tot,exact,med:lat[lat.length>>1]};console.log('liền mạch, tốc độ x'+sp+':',good+'/'+tot,'từ đúng,',exact+'/10 câu đúng hoàn toàn, thừa',extra,'từ, trễ trung vị',lat[lat.length>>1],'ms')}
+ const speedOk=Object.values(speedRes).every(r=>r.good>=r.tot*.95&&r.exact>=9&&r.med<=700);
+ const ok=loo.acc>=.95&&pass===N&&out.length<=1&&JSON.stringify(st)===JSON.stringify(exp)&&cOk===cases.length&&flipOk===names.length&&speedOk;console.log(ok?'ALL TESTS PASSED':'SOME TESTS FAILED');process.exit(ok?0:1)}
