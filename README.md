@@ -42,8 +42,8 @@ Nếu AI lỗi (sai key, hết lượt, mất mạng…), ứng dụng tự quay
 
 1. **MediaPipe Hand Landmarker** tìm 21 điểm trên mỗi bàn tay (tối đa 2 tay) trong từng khung hình.
 2. **Chuẩn hoá:** toạ độ các điểm được tính so với cổ tay rồi chia cho cỡ lòng bàn tay, nên đứng gần hay xa camera đều nhận được. Vị trí cổ tay được đo **so với vai** (MediaPipe Pose Landmarker), nên ngồi lệch hay xa gần vẫn như nhau, và phân biệt được ký hiệu làm ở cằm với ký hiệu làm ở ngực. Hai tay được xếp theo vị trí trong ảnh chứ không theo nhãn trái/phải (nhãn này hay bị nhảy). Thêm quỹ đạo chuyển động so với vị trí trung bình, để phân biệt "giữ yên" với "vẫy tay".
-3. **So khớp:** chuỗi cử động gần nhất (1,1 / 1,5 / 2 giây) được lấy lại thành 16 khung, rồi so với mọi mẫu đã dạy bằng **Dynamic Time Warping (DTW)**, cho phép làm nhanh hay chậm vẫn khớp. Máy chọn từ có khoảng cách nhỏ nhất (1-NN).
-4. **Chốt từ:** một từ chỉ được nhận khi khoảng cách dưới ngưỡng, ổn định 3 lần liên tiếp và khác biệt rõ với từ đứng thứ hai. Từ đó không lặp lại cho tới khi hạ tay hoặc đổi ký hiệu.
+3. **So khớp:** cứ khoảng 66 ms, máy lấy 5 đoạn cử động gần nhất dài ngắn khác nhau (35–105% độ dài mẫu), mỗi đoạn lấy lại thành 16 khung, rồi so với mọi mẫu đã dạy bằng **Dynamic Time Warping (DTW)**. Nhờ vậy người làm liền mạch, nhanh hay chậm vẫn khớp. Máy chọn từ có khoảng cách nhỏ nhất (1-NN). Máy yếu thì nhịp tự giãn ra để không giật hình.
+4. **Chốt từ:** một từ được nhận khi khoảng cách dưới ngưỡng, ổn định 2 lần liên tiếp và khác biệt rõ với từ đứng thứ hai. Từ hiện ra ngay (khoảng 0,5 giây sau khi bắt đầu ký hiệu). Nếu ngay sau đó một ký hiệu dài hơn khớp tốt hơn mà tay không có quãng chuyển giữa chừng (ví dụ vừa bắt đầu vẫy "Xin chào" trông giống bàn tay mở đứng yên), máy tự sửa lại từ vừa hiện.
 5. **Ngưỡng tự động:** tính từ khoảng cách giữa các mẫu của cùng một từ, chỉnh thêm được bằng thanh "độ dễ chấp nhận".
 
 ## Kiểm thử
@@ -58,8 +58,11 @@ Kiểm thử dùng bàn tay mô phỏng (7 ký hiệu, có nhiễu, xoay, đổi
 |---|---|
 | Kiểm tra chéo bỏ-ra-một (64 mẫu) | 100% |
 | 140 mẫu mới, gồm 35 mẫu tay ở xa gấp đôi | 100% |
-| Chuỗi liên tục 5 ký hiệu, 25 lần | 25/25 đúng thứ tự |
-| Cử động tay ngẫu nhiên 20 giây | 0 lần nhận nhầm |
+| Chuỗi 5 ký hiệu có hạ tay, 25 lần | 25/25 đúng thứ tự |
+| Làm liền mạch không hạ tay, tốc độ người thường | 70/70 từ, 10/10 câu đúng hoàn toàn, trễ ~0,46 giây |
+| Liền mạch, nhanh gấp 1,4 lần | 70/70 từ, 10/10 câu |
+| Liền mạch, chậm (0,6 lần) | 70/70 từ, 10/10 câu |
+| Cử động tay ngẫu nhiên 20 giây | 0 lần nhận nhầm (100 giây: 1 lần) |
 | Nhãn trái/phải bị nhảy ngẫu nhiên từng khung | 7/7 vẫn đúng |
 | Ghép câu bằng quy tắc (8 mẫu câu) | 8/8 |
 
