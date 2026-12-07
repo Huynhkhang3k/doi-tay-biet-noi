@@ -47,4 +47,15 @@ console.log('stream pass',pass+'/'+N);
  for(let t=0;t<20000;t+=33){c=c.map(v=>Math.min(1,Math.max(0,v+(rnd()-.5)*.25)));x=Math.min(.8,Math.max(.2,x+(rnd()-.5)*.03));y=Math.min(.85,Math.max(.3,y+(rnd()-.5)*.03));buf.push({t:T,f:SL.frameFeat([hand(x,y,1,0,c)])});T+=33}
  let last=-1e9;for(const fr of buf){if(fr.t-last<100)continue;last=fr.t;const top=SL.classifyWindow(buf.filter(b=>b.t<=fr.t),fr.t,1500,items);const w=em.step(top,thr,fr.t,true,l=>l==='Nghỉ');if(w)out.push(w)}
  console.log('random 20s false emissions:',out.length);
- const ok=loo.acc>=.95&&pass===N&&out.length===0&&JSON.stringify(st)===JSON.stringify(exp);console.log(ok?'ALL TESTS PASSED':'SOME TESTS FAILED');process.exit(ok?0:1)}
+ // ghép câu bằng quy tắc
+ const C=['Tôi','Bạn','Tên','Gì','Bạn tên gì?','Tôi tên là','Có','Không','Giúp tôi','Đau','Ăn','Yêu','Xin chào'];
+ const cases=[[['Bạn','Tên','Gì'],'Bạn tên là gì?'],[['Tôi','Tên','Khang'],'Tôi tên là Khang.'],[['Tôi tên là','Khang'],'Tôi tên là Khang.'],[['Tôi','Đau'],'Tôi bị đau.'],
+   [['Bạn tên gì?'],'Bạn tên là gì?'],[['Bạn','Có','Đau','Không'],'Bạn có đau không?'],[['Tôi','Tôi','Ăn'],'Tôi ăn.'],[['Tôi','Yêu','Việt Nam'],'Tôi yêu Việt Nam.']];
+ let cOk=0;for(const[i,o]of cases){const r=SL.compose(i,C);if(r===o)cOk++;else console.log('compose sai',JSON.stringify(i),'→',r,'mong đợi',o)}
+ console.log('compose',cOk+'/'+cases.length);
+ // nhãn trái/phải của MediaPipe nhảy ngẫu nhiên từng khung: kết quả phải không đổi
+ let flipOk=0;for(const nm of names){const raw=[];
+   for(let t=0;t<=1500;t+=33){const S=SIGNS[nm](t/1500);const h=hand(.5+(S.dx||0),.6+(S.dy||0),1,0,S.curl,rnd()<.5?'Left':'Right');raw.push({t,f:SL.frameFeat([h])})}
+   if(SL.classify(SL.resample(raw),items)[0].label===nm)flipOk++}
+ console.log('handedness flicker',flipOk+'/'+names.length);
+ const ok=loo.acc>=.95&&pass===N&&out.length===0&&JSON.stringify(st)===JSON.stringify(exp)&&cOk===cases.length&&flipOk===names.length;console.log(ok?'ALL TESTS PASSED':'SOME TESTS FAILED');process.exit(ok?0:1)}
